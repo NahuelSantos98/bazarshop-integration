@@ -21,19 +21,26 @@ import {
 } from "@/components/ui/collapsible";
 import { store, useStore } from "@/lib/store";
 
+const DEFAULTS = {
+  title: "Vela aromática lavanda",
+  description: "Vela artesanal de soja, 200g, aroma lavanda.",
+  price: "8500",
+  stock: "10",
+};
+
 export function CatalogPanel() {
   const items = useStore((s) => s.items);
   const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [price, setPrice] = useState("");
-  const [stock, setStock] = useState("");
+  const [title, setTitle] = useState(DEFAULTS.title);
+  const [description, setDescription] = useState(DEFAULTS.description);
+  const [price, setPrice] = useState(DEFAULTS.price);
+  const [stock, setStock] = useState(DEFAULTS.stock);
 
   const reset = () => {
-    setTitle("");
-    setDescription("");
-    setPrice("");
-    setStock("");
+    setTitle(DEFAULTS.title);
+    setDescription(DEFAULTS.description);
+    setPrice(DEFAULTS.price);
+    setStock(DEFAULTS.stock);
   };
 
   const submit = (e: React.FormEvent) => {

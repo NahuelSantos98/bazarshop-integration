@@ -27,19 +27,34 @@ const SAMPLE_ADDRESSES = [
   "Belgrano 760, Beccar",
 ];
 
+const SAMPLE_BUYERS = [
+  "Juan Pérez",
+  "María González",
+  "Lucía Fernández",
+  "Tomás López",
+  "Camila Ruiz",
+  "Federico Álvarez",
+  "Sofía Martínez",
+  "Nicolás Romero",
+];
+
 function randomAddress() {
   return SAMPLE_ADDRESSES[Math.floor(Math.random() * SAMPLE_ADDRESSES.length)];
 }
 
+function randomBuyer() {
+  return SAMPLE_BUYERS[Math.floor(Math.random() * SAMPLE_BUYERS.length)];
+}
+
 function BuyRow({ item }: { item: Item }) {
-  const [buyer, setBuyer] = useState("");
+  const [buyer, setBuyer] = useState(randomBuyer());
   const [address, setAddress] = useState(randomAddress());
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!buyer.trim() || !address.trim()) return;
     store.buy({ itemId: item.id, buyerName: buyer, address });
-    setBuyer("");
+    setBuyer(randomBuyer());
     setAddress(randomAddress());
   };
 
