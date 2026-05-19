@@ -14,9 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { useStore } from "@/lib/store";
 
 export function DispatchPanel() {
-  const pending = useStore((s) =>
-    s.orders.filter((o) => o.status === "purchased")
-  );
+  const orders = useStore((s) => s.orders);
+  const pending = orders.filter((o) => o.status === "purchased");
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const toggle = (id: string) => {

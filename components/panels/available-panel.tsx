@@ -96,7 +96,8 @@ function BuyRow({ item }: { item: Item }) {
 }
 
 export function AvailablePanel() {
-  const items = useStore((s) => s.items.filter((i) => i.stock > 0));
+  const allItems = useStore((s) => s.items);
+  const items = allItems.filter((i) => i.stock > 0);
 
   return (
     <Card>
