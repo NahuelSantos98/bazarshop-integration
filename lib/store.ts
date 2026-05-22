@@ -3,8 +3,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Item, Order, OrderStatus } from "./types";
 
-const ITEMS_KEY = "bazarshop.items";
-const ORDERS_KEY = "bazarshop.orders";
+const ITEMS_KEY = "bazarshop.items.v3";
+const ORDERS_KEY = "bazarshop.orders.v4";
 
 type State = {
   items: Item[];
@@ -50,8 +50,10 @@ function getSnapshot() {
   return state;
 }
 
+const SERVER_SNAPSHOT: State = { items: [], orders: [] };
+
 function getServerSnapshot(): State {
-  return { items: [], orders: [] };
+  return SERVER_SNAPSHOT;
 }
 
 export function useStore<T>(selector: (s: State) => T): T {
@@ -89,7 +91,12 @@ export const store = {
     persist();
     emit();
   },
-  buy(input: { itemId: string; buyerName: string; address: string }) {
+  buy(input: {
+    itemId: string;
+    buyerName: string;
+    contactPhone: string;
+    address: string;
+  }) {
     const item = state.items.find((i) => i.id === input.itemId);
     if (!item || item.stock <= 0) return null;
     const updatedItems = state.items.map((i) =>
@@ -101,6 +108,7 @@ export const store = {
       itemTitle: item.title,
       price: item.price,
       buyerName: input.buyerName.trim(),
+      contactPhone: input.contactPhone.trim(),
       address: input.address.trim(),
       status: "purchased",
       createdAt: new Date().toISOString(),
@@ -113,13 +121,29 @@ export const store = {
     emit();
     return order;
   },
-  setOrderStatus(orderId: string, status: OrderStatus, shipmentId?: string) {
+  updateOrder(orderId: string, patch: Partial<Order>) {
     state = {
       ...state,
       orders: state.orders.map((o) =>
-        o.id === orderId ? { ...o, status, shipmentId: shipmentId ?? o.shipmentId } : o
+        o.id === orderId ? { ...o, ...patch } : o
       ),
     };
+    persist();
+    emit();
+  },
+  scheduleOrders(orderIds: string[], routeId: string) {
+    const ids = new Set(orderIds);
+    state = {
+      ...state,
+      orders: state.orders.map((o) =>
+        ids.has(o.id) ? { ...o, status: "scheduled" as OrderStatus, routeId } : o
+      ),
+    };
+    persist();
+    emit();
+  },
+  clearOrders() {
+    state = { ...state, orders: [] };
     persist();
     emit();
   },

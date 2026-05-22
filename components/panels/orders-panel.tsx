@@ -1,5 +1,7 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -16,6 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { resetBazar } from "@/lib/bazar-reset";
 import { useStore } from "@/lib/store";
 import type { OrderStatus } from "@/lib/types";
 
@@ -27,7 +30,10 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
   cancelled: "Cancelado",
 };
 
-const STATUS_VARIANT: Record<OrderStatus, "default" | "secondary" | "outline" | "destructive"> = {
+const STATUS_VARIANT: Record<
+  OrderStatus,
+  "default" | "secondary" | "outline" | "destructive"
+> = {
   purchased: "secondary",
   scheduled: "outline",
   in_transit: "default",
@@ -50,15 +56,27 @@ function formatDate(iso: string) {
 
 export function OrdersPanel() {
   const orders = useStore((s) => s.orders);
+  const items = useStore((s) => s.items);
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Órdenes</CardTitle>
-        <CardDescription>
-          Todo lo que se compró en el bazar. El despacho a +simple se gestiona
-          desde la pestaña Despacho.
-        </CardDescription>
+      <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <div>
+          <CardTitle>Órdenes</CardTitle>
+          <CardDescription>
+            Cada compra dispara un shipment en +simple. Desde Despacho agrupás
+            shipments en rutas.
+          </CardDescription>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => resetBazar()}
+          disabled={orders.length === 0 && items.length === 0}
+        >
+          <Trash2 />
+          Limpiar
+        </Button>
       </CardHeader>
       <CardContent>
         {orders.length === 0 ? (
@@ -66,13 +84,15 @@ export function OrdersPanel() {
             Todavía no hay órdenes. Comprá algún item desde Disponibles.
           </p>
         ) : (
-          <div className="rounded-md border">
+          <div className="rounded-md border overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Item</TableHead>
                   <TableHead>Comprador</TableHead>
                   <TableHead>Dirección</TableHead>
+                  <TableHead>Shipment</TableHead>
+                  <TableHead>Ruta</TableHead>
                   <TableHead className="text-right">Precio</TableHead>
                   <TableHead>Estado</TableHead>
                   <TableHead>Fecha</TableHead>
@@ -83,7 +103,27 @@ export function OrdersPanel() {
                   <TableRow key={o.id}>
                     <TableCell className="font-medium">{o.itemTitle}</TableCell>
                     <TableCell>{o.buyerName}</TableCell>
-                    <TableCell className="text-muted-foreground">{o.address}</TableCell>
+                    <TableCell className="text-muted-foreground max-w-[180px] truncate">
+                      {o.address}
+                    </TableCell>
+                    <TableCell>
+                      {o.shipmentId ? (
+                        <code className="text-xs">{o.shipmentId}</code>
+                      ) : o.apiError ? (
+                        <span className="text-xs text-destructive" title={o.apiError}>
+                          Error
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">…</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {o.routeId ? (
+                        <code className="text-xs">{o.routeId}</code>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-right">
                       ${o.price.toLocaleString("es-AR")}
                     </TableCell>
@@ -92,7 +132,7 @@ export function OrdersPanel() {
                         {STATUS_LABEL[o.status]}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
+                    <TableCell className="text-muted-foreground whitespace-nowrap">
                       {formatDate(o.createdAt)}
                     </TableCell>
                   </TableRow>

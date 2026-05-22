@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ShoppingCart } from "lucide-react";
+import { ShoppingCart, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { store, useStore } from "@/lib/store";
+import { createShipmentForOrder } from "@/lib/bazar-api";
 import type { Item } from "@/lib/types";
 
 const SAMPLE_ADDRESSES = [
@@ -38,6 +39,14 @@ const SAMPLE_BUYERS = [
   "Nicolás Romero",
 ];
 
+const SAMPLE_PHONES = [
+  "5491155551111",
+  "5491144442222",
+  "5491133333333",
+  "5491122224444",
+  "5491111115555",
+];
+
 function randomAddress() {
   return SAMPLE_ADDRESSES[Math.floor(Math.random() * SAMPLE_ADDRESSES.length)];
 }
@@ -46,16 +55,53 @@ function randomBuyer() {
   return SAMPLE_BUYERS[Math.floor(Math.random() * SAMPLE_BUYERS.length)];
 }
 
+function randomPhone() {
+  return SAMPLE_PHONES[Math.floor(Math.random() * SAMPLE_PHONES.length)];
+}
+
 function BuyRow({ item }: { item: Item }) {
   const [buyer, setBuyer] = useState(randomBuyer());
+  const [phone, setPhone] = useState(randomPhone());
   const [address, setAddress] = useState(randomAddress());
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!buyer.trim() || !address.trim()) return;
-    store.buy({ itemId: item.id, buyerName: buyer, address });
-    setBuyer(randomBuyer());
-    setAddress(randomAddress());
+    if (!buyer.trim() || !address.trim() || !phone.trim()) return;
+
+    setLoading(true);
+    setError(null);
+
+    const order = store.buy({
+      itemId: item.id,
+      buyerName: buyer,
+      contactPhone: phone,
+      address,
+    });
+
+    if (!order) {
+      setLoading(false);
+      setError("Sin stock disponible");
+      return;
+    }
+
+    try {
+      const shipment = await createShipmentForOrder(order);
+      store.updateOrder(order.id, {
+        shipmentId: shipment.id,
+        apiError: undefined,
+      });
+      setBuyer(randomBuyer());
+      setPhone(randomPhone());
+      setAddress(randomAddress());
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Error al crear shipment";
+      store.updateOrder(order.id, { apiError: message });
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -74,9 +120,15 @@ function BuyRow({ item }: { item: Item }) {
           ${item.price.toLocaleString("es-AR")}
         </p>
       </div>
-      <form onSubmit={submit} className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_2fr_auto]">
+      <form
+        onSubmit={submit}
+        className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_1fr_2fr_auto]"
+      >
         <div className="space-y-1.5">
-          <Label htmlFor={`buyer-${item.id}`} className="text-xs text-muted-foreground">
+          <Label
+            htmlFor={`buyer-${item.id}`}
+            className="text-xs text-muted-foreground"
+          >
             Comprador
           </Label>
           <Input
@@ -85,10 +137,30 @@ function BuyRow({ item }: { item: Item }) {
             onChange={(e) => setBuyer(e.target.value)}
             placeholder="Juan Pérez"
             required
+            disabled={loading}
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor={`address-${item.id}`} className="text-xs text-muted-foreground">
+          <Label
+            htmlFor={`phone-${item.id}`}
+            className="text-xs text-muted-foreground"
+          >
+            Teléfono
+          </Label>
+          <Input
+            id={`phone-${item.id}`}
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="5491155557777"
+            required
+            disabled={loading}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label
+            htmlFor={`address-${item.id}`}
+            className="text-xs text-muted-foreground"
+          >
             Dirección
           </Label>
           <Input
@@ -97,15 +169,19 @@ function BuyRow({ item }: { item: Item }) {
             onChange={(e) => setAddress(e.target.value)}
             placeholder="Calle 123, Pilar"
             required
+            disabled={loading}
           />
         </div>
         <div className="flex items-end">
-          <Button type="submit">
-            <ShoppingCart />
-            Comprar
+          <Button type="submit" disabled={loading}>
+            {loading ? <Loader2 className="animate-spin" /> : <ShoppingCart />}
+            {loading ? "Creando…" : "Comprar"}
           </Button>
         </div>
       </form>
+      {error && (
+        <p className="text-sm text-destructive">{error}</p>
+      )}
     </div>
   );
 }
@@ -119,8 +195,8 @@ export function AvailablePanel() {
       <CardHeader>
         <CardTitle>Items disponibles</CardTitle>
         <CardDescription>
-          Productos con stock. Generá una compra eligiendo comprador y dirección
-          — la dirección se sugiere random de Zona Norte.
+          Cada compra crea una orden local y un shipment en +simple. La
+          dirección se geocodifica en el backend con Google Maps.
         </CardDescription>
       </CardHeader>
       <CardContent>
