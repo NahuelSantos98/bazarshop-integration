@@ -154,3 +154,23 @@ export type AssignmentPublic = {
   created_at?: string;
   updated_at?: string;
 };
+
+export type WebhookPublic = {
+  id: string;
+  url: string;
+  description?: string | null;
+  events: string[];
+  secret_prefix?: string;
+  status: "active" | "paused" | string;
+  created_at?: string;
+  last_delivery_at?: string | null;
+  last_delivery_status?: number | null;
+};
+
+export type WebhookWithSecret = WebhookPublic & {
+  secret: string;
+};
+
+export type WebhookListResponse = {
+  webhooks: WebhookPublic[];
+};

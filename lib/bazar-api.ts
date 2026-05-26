@@ -9,6 +9,8 @@ import type {
   RoutePublic,
   ShipmentPublic,
   VehiclePublic,
+  WebhookPublic,
+  WebhookWithSecret,
 } from "./types";
 
 const LIST_PAGE_SIZE = 20;
@@ -343,4 +345,20 @@ export async function updateShipment(id: string, body: Record<string, unknown>) 
 export async function updateRoute(id: string, body: Record<string, unknown>) {
   const { data } = await massimpleApi.updateRoute(id, body);
   return data as RoutePublic;
+}
+
+export async function fetchWebhooksList() {
+  const { data } = await massimpleApi.listWebhooks();
+  const response = data as { webhooks?: WebhookPublic[] };
+  return response.webhooks ?? [];
+}
+
+export async function fetchWebhook(id: string) {
+  const { data } = await massimpleApi.getWebhook(id);
+  return data as WebhookPublic;
+}
+
+export async function createWebhook(body: Record<string, unknown>) {
+  const { data, status } = await massimpleApi.createWebhook(body);
+  return { webhook: data as WebhookWithSecret, status };
 }

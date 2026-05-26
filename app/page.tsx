@@ -15,6 +15,7 @@ import { AssignRoutesPanel } from "@/components/panels/assign-routes-panel";
 import { DriversPanel } from "@/components/panels/drivers-panel";
 import { VehiclesPanel } from "@/components/panels/vehicles-panel";
 import { AssignmentsPanel } from "@/components/panels/assignments-panel";
+import { WebhooksPanel } from "@/components/panels/webhooks-panel";
 import { resetBazar } from "@/lib/bazar-reset";
 import { ActiveTabProvider } from "@/lib/tab-context";
 
@@ -63,6 +64,7 @@ export default function Page() {
           <TabsTrigger value="drivers">Conductores</TabsTrigger>
           <TabsTrigger value="vehicles">Vehículos</TabsTrigger>
           <TabsTrigger value="assignments">Asignaciones</TabsTrigger>
+          <TabsTrigger value="webhooks">Webhooks</TabsTrigger>
           <TabsTrigger value="api-log">Log API</TabsTrigger>
           </TabsList>
         </div>
@@ -96,6 +98,9 @@ export default function Page() {
         </TabsContent>
         <TabsContent value="assignments" className="mt-4">
           <AssignmentsPanel />
+        </TabsContent>
+        <TabsContent value="webhooks" className="mt-4">
+          <WebhooksPanel />
         </TabsContent>
         <TabsContent value="api-log" className="mt-4">
           <ApiLogPanel />

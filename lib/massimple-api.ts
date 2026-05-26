@@ -178,4 +178,9 @@ export const massimpleApi = {
       body,
       idempotencyKey,
     }),
+  listWebhooks: () => massimpleRequest("GET", "/webhooks"),
+  getWebhook: (id: string) =>
+    massimpleRequest("GET", `/webhooks/${encodeURIComponent(id)}`),
+  createWebhook: (body: unknown) =>
+    massimpleRequest("POST", "/webhooks", { body }),
 };
