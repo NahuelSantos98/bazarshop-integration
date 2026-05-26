@@ -97,6 +97,52 @@ export async function assignRouteToAssignment(
   return data as AssignmentPublic;
 }
 
+export async function deleteDriver(id: string) {
+  await massimpleApi.deleteDriver(id);
+}
+
+export async function deleteVehicle(id: string) {
+  await massimpleApi.deleteVehicle(id);
+}
+
+export async function deleteShipment(id: string) {
+  await massimpleApi.deleteShipment(id);
+}
+
+export async function unassignAssignment(
+  id: string,
+  idempotencyKey: string,
+  reason?: string
+) {
+  const { data } = await massimpleApi.unassignAssignment(
+    id,
+    idempotencyKey,
+    reason ? { reason } : {}
+  );
+  return data as AssignmentPublic;
+}
+
+export async function deleteAssignment(id: string) {
+  await massimpleApi.deleteAssignment(id);
+}
+
+export async function deleteRoute(id: string) {
+  await massimpleApi.deleteRoute(id);
+}
+
+export async function unassignRoute(
+  routeId: string,
+  idempotencyKey: string,
+  reason?: string
+) {
+  const { data } = await massimpleApi.unassignRoute(
+    routeId,
+    idempotencyKey,
+    reason ? { reason } : {}
+  );
+  return data as RoutePublic;
+}
+
 export async function fetchShipmentsList(
   view: PublicListView,
   page: number
@@ -112,6 +158,57 @@ export async function fetchShipmentsList(
 
   const { data } = await massimpleApi.listShipments(query);
   return data as PaginatedList<ShipmentPublic>;
+}
+
+export async function fetchRoutedShipments(): Promise<Map<string, string>> {
+  const routed = new Map<string, string>();
+  let page = 1;
+
+  for (;;) {
+    const batch = await fetchShipmentsList("all", page);
+    for (const shipment of batch.data) {
+      if (shipment.assigned_route_id) {
+        routed.set(shipment.id, shipment.assigned_route_id);
+      }
+    }
+    if (!batch.has_more) break;
+    page += 1;
+  }
+
+  return routed;
+}
+
+/** Envíos pending sin ruta (GET /shipments/available). Sin filtro de fecha por defecto. */
+export async function fetchAvailableShipments(options?: {
+  date?: string;
+  maxPages?: number;
+}) {
+  const maxPages = options?.maxPages ?? 5;
+  const all: ShipmentPublic[] = [];
+  let page = 1;
+
+  for (let i = 0; i < maxPages; i++) {
+    const query: Record<string, string> = {
+      page: String(page),
+      limit: "50",
+    };
+    if (options?.date) query.date = options.date;
+
+    const { data } = await massimpleApi.listAvailableShipments(query);
+    const batch = data as PaginatedList<ShipmentPublic>;
+    all.push(...batch.data);
+    if (!batch.has_more) break;
+    page += 1;
+  }
+
+  return all;
+}
+
+export function bazarOrderIdFromShipmentExternalId(
+  externalId: string | null | undefined
+): string | null {
+  if (!externalId?.startsWith("bazar-")) return null;
+  return externalId.slice("bazar-".length) || null;
 }
 
 export async function fetchRoutesList(
@@ -166,29 +263,84 @@ export async function createShipmentForOrder(
   return data as ShipmentPublic;
 }
 
-export async function createRouteForOrders(
-  orders: Pick<Order, "id" | "shipmentId">[]
-) {
-  const shipmentIds = orders
-    .map((o) => o.shipmentId)
-    .filter((id): id is string => Boolean(id));
+function newRouteAttemptId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+}
 
-  if (shipmentIds.length === 0) {
+export async function createRouteForShipments(
+  shipments: Pick<ShipmentPublic, "id" | "external_id">[]
+) {
+  if (shipments.length === 0) {
     throw new Error("No hay shipments para armar la ruta");
   }
 
-  const body = {
-    external_id: `bazar-route-${Date.now()}`,
+  const shipmentExternalIds = shipments
+    .map((s) => s.external_id)
+    .filter((id): id is string => Boolean(id));
+
+  // Idempotency-Key must match the same body for 24h. A key derived only from shipment ids
+  // conflicts when external_id uses Date.now() (e.g. recreating a route after DELETE).
+  const routeExternalId = `bazar-route-${newRouteAttemptId()}`;
+
+  const body: Record<string, unknown> = {
+    external_id: routeExternalId,
     name: `Despacho bazar ${new Date().toLocaleDateString("es-AR")}`,
-    shipment_ids: shipmentIds,
     optimize: true,
   };
 
-  const idempotencyKey = `route-${[...shipmentIds].sort().join("-")}`;
-  const { data } = await massimpleApi.createRouteFromShipments(
+  if (shipmentExternalIds.length === shipments.length) {
+    body.shipment_external_ids = shipmentExternalIds;
+  } else if (shipmentExternalIds.length > 0) {
+    body.shipment_external_ids = shipmentExternalIds;
+    body.shipment_ids = shipments
+      .filter((s) => !s.external_id)
+      .map((s) => s.id);
+  } else {
+    body.shipment_ids = shipments.map((s) => s.id);
+  }
+
+  const { data } = await massimpleApi.createRoute(
     body,
-    idempotencyKey
+    routeExternalId
   );
 
+  return data as RoutePublic;
+}
+
+export async function createRouteForOrders(
+  orders: Pick<Order, "id" | "shipmentId">[]
+) {
+  if (orders.length === 0) {
+    throw new Error("No hay órdenes para armar la ruta");
+  }
+
+  const shipments = orders.map((o) => ({
+    id: o.shipmentId || `bazar-${o.id}`,
+    external_id: `bazar-${o.id}` as string,
+  }));
+
+  return createRouteForShipments(shipments);
+}
+
+export async function updateDriver(id: string, body: Record<string, unknown>) {
+  const { data } = await massimpleApi.updateDriver(id, body);
+  return data as DriverPublic;
+}
+
+export async function updateVehicle(id: string, body: Record<string, unknown>) {
+  const { data } = await massimpleApi.updateVehicle(id, body);
+  return data as VehiclePublic;
+}
+
+export async function updateShipment(id: string, body: Record<string, unknown>) {
+  const { data } = await massimpleApi.updateShipment(id, body);
+  return data as ShipmentPublic;
+}
+
+export async function updateRoute(id: string, body: Record<string, unknown>) {
+  const { data } = await massimpleApi.updateRoute(id, body);
   return data as RoutePublic;
 }

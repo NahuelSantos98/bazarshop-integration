@@ -112,6 +112,8 @@ export type DriverPublic = {
   phone: string;
   license_number?: string;
   license_type?: string;
+  preferred_areas?: string[];
+  experience?: number;
   status: string;
   distribution_center_id?: string | null;
   created_at?: string;
@@ -132,6 +134,7 @@ export type VehiclePublic = {
   brand?: string | null;
   model?: string | null;
   year?: number | null;
+  mileage?: number;
   status: string;
   distribution_center_id?: string | null;
   created_at?: string;

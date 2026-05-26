@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Eye, Loader2, Package } from "lucide-react";
+import { Eye, Loader2, Package, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -20,12 +20,16 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { ListControls } from "@/components/public-api/list-controls";
+import { ConfirmActionButton } from "@/components/public-api/confirm-action-button";
+import { ResourceFormDialog } from "@/components/public-api/resource-form-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   formatDateOnly,
   formatDateTime,
   ResourceDetailDialog,
 } from "@/components/public-api/resource-detail-dialog";
-import { fetchShipmentsList } from "@/lib/bazar-api";
+import { deleteShipment, fetchShipmentsList, updateShipment } from "@/lib/bazar-api";
 import { todayIsoDate } from "@/lib/dates";
 import { massimpleApi } from "@/lib/massimple-api";
 import { useCloseDetailOnTabChange } from "@/lib/tab-context";
@@ -47,6 +51,12 @@ function statusVariant(status: string) {
   return "outline" as const;
 }
 
+const NON_EDITABLE_SHIPMENT_STATUSES = new Set(["delivered", "cancelled", "failed"]);
+
+function canEditShipment(shipment: ShipmentPublic) {
+  return !NON_EDITABLE_SHIPMENT_STATUSES.has(shipment.status);
+}
+
 export function ShipmentsApiPanel() {
   const [view, setView] = useState<PublicListView>("today");
   const [page, setPage] = useState(1);
@@ -60,6 +70,15 @@ export function ShipmentsApiPanel() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detail, setDetail] = useState<ShipmentPublic | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<ShipmentPublic | null>(null);
+  const [editContent, setEditContent] = useState("");
+  const [editAmount, setEditAmount] = useState("0");
 
   const closeDetail = useCallback(() => {
     setDetailOpen(false);
@@ -67,7 +86,16 @@ export function ShipmentsApiPanel() {
     setDetailError(null);
   }, []);
 
-  useCloseDetailOnTabChange("shipments-api", detailOpen, closeDetail);
+  const closeEdit = useCallback(() => {
+    setEditOpen(false);
+    setEditTarget(null);
+    setEditError(null);
+  }, []);
+
+  useCloseDetailOnTabChange("shipments-api", detailOpen || editOpen, () => {
+    closeDetail();
+    closeEdit();
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -117,6 +145,68 @@ export function ShipmentsApiPanel() {
     }
   };
 
+  const openEdit = async (shipmentId: string) => {
+    setEditOpen(true);
+    setEditLoading(true);
+    setEditError(null);
+    setEditTarget(null);
+    try {
+      const { data } = await massimpleApi.getShipment(shipmentId);
+      const shipment = data as ShipmentPublic;
+      if (!canEditShipment(shipment)) {
+        throw new Error("Este envío no se puede editar en su estado actual");
+      }
+      setEditTarget(shipment);
+      setEditContent(shipment.content ?? "");
+      setEditAmount(String(shipment.amount_to_collect ?? 0));
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Error al cargar el envío"
+      );
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  const saveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      await updateShipment(editTarget.id, {
+        content: editContent.trim(),
+        amount_to_collect: Number(editAmount),
+      });
+      closeEdit();
+      if (detail?.id === editTarget.id) await openDetail(editTarget.id);
+      await load();
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Error al actualizar envío"
+      );
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const removeShipment = async (shipmentId: string) => {
+    setDeletingId(shipmentId);
+    setActionError(null);
+    try {
+      await deleteShipment(shipmentId);
+      if (detail?.id === shipmentId) closeDetail();
+      await load();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error al eliminar envío"
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -133,7 +223,10 @@ export function ShipmentsApiPanel() {
             </>
           ) : null}
           . Por defecto se muestran los programados para hoy (
-          {todayIsoDate()}).
+          {todayIsoDate()}). Editá con{" "}
+          <code className="text-xs">PATCH /shipments/{"{id}"}</code> (contenido y monto a cobrar).
+          Eliminá envíos con{" "}
+          <code className="text-xs">DELETE /shipments/{"{id}"}</code>.
         </CardDescription>
       </CardHeader>
 
@@ -152,6 +245,12 @@ export function ShipmentsApiPanel() {
         {error && (
           <p className="text-sm text-destructive rounded-md border border-destructive/30 bg-destructive/5 p-3">
             {error}
+          </p>
+        )}
+
+        {actionError && (
+          <p className="text-sm text-destructive rounded-md border border-destructive/30 bg-destructive/5 p-3">
+            {actionError}
           </p>
         )}
 
@@ -217,15 +316,37 @@ export function ShipmentsApiPanel() {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openDetail(shipment.id)}
-                      >
-                        <Eye className="size-4" />
-                        Ver detalle
-                      </Button>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {canEditShipment(shipment) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openEdit(shipment.id)}
+                          >
+                            <Pencil className="size-4" />
+                            Editar
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openDetail(shipment.id)}
+                        >
+                          <Eye className="size-4" />
+                          Ver detalle
+                        </Button>
+                        <ConfirmActionButton
+                          label="Eliminar"
+                          confirmMessage={`¿Eliminar el envío ${shipment.external_id || shipment.id}?`}
+                          loading={deletingId === shipment.id}
+                          disabled={Boolean(deletingId && deletingId !== shipment.id)}
+                          variant="destructive"
+                          icon={<Trash2 className="size-4" />}
+                          onConfirm={() => removeShipment(shipment.id)}
+                        />
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -270,6 +391,46 @@ export function ShipmentsApiPanel() {
           }
           raw={detail ?? undefined}
         />
+
+        <ResourceFormDialog
+          open={editOpen}
+          title={editTarget ? `Editar envío ${editTarget.id}` : "Editar envío"}
+          description="Solo podés modificar contenido y monto a cobrar."
+          saving={editSaving}
+          error={editError}
+          onClose={closeEdit}
+          onSubmit={saveEdit}
+        >
+          {editLoading ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" />
+              Cargando…
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="edit-shipment-content">Contenido</Label>
+                <Input
+                  id="edit-shipment-content"
+                  value={editContent}
+                  onChange={(e) => setEditContent(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-shipment-amount">Monto a cobrar</Label>
+                <Input
+                  id="edit-shipment-amount"
+                  type="number"
+                  min={0}
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+          )}
+        </ResourceFormDialog>
       </CardContent>
     </Card>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Car, Eye, Loader2, Plus, X } from "lucide-react";
+import { Car, Eye, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -34,7 +34,9 @@ import {
   newIdempotencyKey,
   PaginationControls,
 } from "@/components/public-api/pagination-controls";
-import { fetchVehiclesList } from "@/lib/bazar-api";
+import { ConfirmActionButton } from "@/components/public-api/confirm-action-button";
+import { ResourceFormDialog } from "@/components/public-api/resource-form-dialog";
+import { deleteVehicle, fetchVehiclesList, updateVehicle } from "@/lib/bazar-api";
 import { massimpleApi } from "@/lib/massimple-api";
 import { useCloseDetailOnTabChange } from "@/lib/tab-context";
 import type { PaginatedList, VehiclePublic } from "@/lib/types";
@@ -54,6 +56,14 @@ export function VehiclesPanel() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detail, setDetail] = useState<VehiclePublic | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<VehiclePublic | null>(null);
+  const [editMileage, setEditMileage] = useState("0");
 
   const [plate, setPlate] = useState("");
   const [type, setType] = useState<(typeof VEHICLE_TYPES)[number]>("van");
@@ -66,7 +76,16 @@ export function VehiclesPanel() {
     setDetailError(null);
   }, []);
 
-  useCloseDetailOnTabChange("vehicles", detailOpen, closeDetail);
+  const closeEdit = useCallback(() => {
+    setEditOpen(false);
+    setEditTarget(null);
+    setEditError(null);
+  }, []);
+
+  useCloseDetailOnTabChange("vehicles", detailOpen || editOpen, () => {
+    closeDetail();
+    closeEdit();
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -146,6 +165,61 @@ export function VehiclesPanel() {
     }
   };
 
+  const openEdit = async (vehicleId: string) => {
+    setEditOpen(true);
+    setEditLoading(true);
+    setEditError(null);
+    setEditTarget(null);
+    try {
+      const { data } = await massimpleApi.getVehicle(vehicleId);
+      const vehicle = data as VehiclePublic;
+      setEditTarget(vehicle);
+      setEditMileage(String(vehicle.mileage ?? 0));
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Error al cargar vehículo"
+      );
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  const saveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      await updateVehicle(editTarget.id, { mileage: Number(editMileage) });
+      closeEdit();
+      if (detail?.id === editTarget.id) await openDetail(editTarget.id);
+      await load();
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Error al actualizar vehículo"
+      );
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const removeVehicle = async (vehicleId: string) => {
+    setDeletingId(vehicleId);
+    setActionError(null);
+    try {
+      await deleteVehicle(vehicleId);
+      if (detail?.id === vehicleId) closeDetail();
+      await load();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error al eliminar vehículo"
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-4">
@@ -155,9 +229,11 @@ export function VehiclesPanel() {
             Vehículos (+simple)
           </CardTitle>
           <CardDescription>
-            Creá y listá vehículos con{" "}
-            <code className="text-xs">POST /vehicles</code> y{" "}
-            <code className="text-xs">GET /vehicles</code>.
+            Creá, listá, editá y eliminá vehículos con{" "}
+            <code className="text-xs">POST /vehicles</code>,{" "}
+            <code className="text-xs">PATCH /vehicles/{"{id}"}</code>,{" "}
+            <code className="text-xs">GET /vehicles</code> y{" "}
+            <code className="text-xs">DELETE /vehicles/{"{id}"}</code>.
           </CardDescription>
         </div>
         <Collapsible open={formOpen} onOpenChange={setFormOpen}>
@@ -256,6 +332,12 @@ export function VehiclesPanel() {
           </p>
         )}
 
+        {actionError && (
+          <p className="text-sm text-destructive rounded-md border border-destructive/30 bg-destructive/5 p-3">
+            {actionError}
+          </p>
+        )}
+
         {loading && !result ? (
           <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
             <Loader2 className="size-5 animate-spin" />
@@ -295,15 +377,35 @@ export function VehiclesPanel() {
                       <Badge variant="outline">{vehicle.status}</Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openDetail(vehicle.id)}
-                      >
-                        <Eye className="size-4" />
-                        Ver detalle
-                      </Button>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEdit(vehicle.id)}
+                        >
+                          <Pencil className="size-4" />
+                          Editar
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openDetail(vehicle.id)}
+                        >
+                          <Eye className="size-4" />
+                          Ver detalle
+                        </Button>
+                        <ConfirmActionButton
+                          label="Eliminar"
+                          confirmMessage={`¿Eliminar el vehículo ${vehicle.plate || vehicle.license_plate}?`}
+                          loading={deletingId === vehicle.id}
+                          disabled={Boolean(deletingId && deletingId !== vehicle.id)}
+                          variant="destructive"
+                          icon={<Trash2 className="size-4" />}
+                          onConfirm={() => removeVehicle(vehicle.id)}
+                        />
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -332,6 +434,7 @@ export function VehiclesPanel() {
                   { label: "Marca", value: detail.brand ?? "—" },
                   { label: "Modelo", value: detail.model ?? "—" },
                   { label: "Año", value: detail.year ?? "—" },
+                  { label: "Kilometraje", value: detail.mileage ?? "—" },
                   { label: "Estado", value: detail.status },
                   { label: "CD", value: detail.distribution_center_id ?? "—" },
                   { label: "Creado", value: formatDateTime(detail.created_at) },
@@ -341,6 +444,39 @@ export function VehiclesPanel() {
           }
           raw={detail ?? undefined}
         />
+
+        <ResourceFormDialog
+          open={editOpen}
+          title={
+            editTarget
+              ? `Editar ${editTarget.plate || editTarget.license_plate}`
+              : "Editar vehículo"
+          }
+          description="Solo podés modificar el kilometraje."
+          saving={editSaving}
+          error={editError}
+          onClose={closeEdit}
+          onSubmit={saveEdit}
+        >
+          {editLoading ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" />
+              Cargando…
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="edit-vehicle-mileage">Kilometraje</Label>
+              <Input
+                id="edit-vehicle-mileage"
+                type="number"
+                min={0}
+                value={editMileage}
+                onChange={(e) => setEditMileage(e.target.value)}
+                required
+              />
+            </div>
+          )}
+        </ResourceFormDialog>
       </CardContent>
     </Card>
   );

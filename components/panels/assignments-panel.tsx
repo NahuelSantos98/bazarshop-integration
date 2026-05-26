@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardList, Eye, Loader2, Plus, X } from "lucide-react";
+import { ClipboardList, Eye, Loader2, Plus, Trash2, Unlink, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -33,11 +33,14 @@ import {
   newIdempotencyKey,
   PaginationControls,
 } from "@/components/public-api/pagination-controls";
+import { ConfirmActionButton } from "@/components/public-api/confirm-action-button";
 import {
+  deleteAssignment,
   fetchAssignableRoutes,
   fetchAssignmentsList,
   fetchAvailableDrivers,
   fetchAvailableVehicles,
+  unassignAssignment,
 } from "@/lib/bazar-api";
 import { massimpleApi } from "@/lib/massimple-api";
 import { useCloseDetailOnTabChange } from "@/lib/tab-context";
@@ -72,6 +75,14 @@ export function AssignmentsPanel() {
   const [driverId, setDriverId] = useState("");
   const [vehicleId, setVehicleId] = useState("");
   const [routeId, setRouteId] = useState("");
+  const [actionId, setActionId] = useState<string | null>(null);
+  const [actionKind, setActionKind] = useState<"unassign" | "delete" | null>(
+    null
+  );
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const ACTIVE_ASSIGNMENT_STATUSES = ["active", "assignedToRoute"];
+  const DELETABLE_ASSIGNMENT_STATUSES = ["unassigned", "cancelled"];
 
   const closeDetail = useCallback(() => {
     setDetailOpen(false);
@@ -177,6 +188,45 @@ export function AssignmentsPanel() {
     }
   };
 
+  const handleUnassign = async (assignmentId: string) => {
+    setActionId(assignmentId);
+    setActionKind("unassign");
+    setActionError(null);
+    try {
+      await unassignAssignment(
+        assignmentId,
+        newIdempotencyKey("assignment-unassign")
+      );
+      if (detail?.id === assignmentId) closeDetail();
+      await load();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error al desasignar"
+      );
+    } finally {
+      setActionId(null);
+      setActionKind(null);
+    }
+  };
+
+  const handleDelete = async (assignmentId: string) => {
+    setActionId(assignmentId);
+    setActionKind("delete");
+    setActionError(null);
+    try {
+      await deleteAssignment(assignmentId);
+      if (detail?.id === assignmentId) closeDetail();
+      await load();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error al eliminar asignación"
+      );
+    } finally {
+      setActionId(null);
+      setActionKind(null);
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-4">
@@ -186,8 +236,11 @@ export function AssignmentsPanel() {
             Asignaciones (+simple)
           </CardTitle>
           <CardDescription>
-            Asigná conductor + vehículo (y opcionalmente ruta) con{" "}
-            <code className="text-xs">POST /assignments</code>.
+            Asigná conductor + vehículo o eliminá con{" "}
+            <code className="text-xs">POST /assignments</code> y{" "}
+            <code className="text-xs">DELETE /assignments/{"{id}"}</code>.{" "}
+            <code className="text-xs">POST /assignments/{"{id}"}/unassign</code> solo
+            sin ruta vinculada; si hay ruta, primero Desasignar ruta en la pestaña Rutas.
           </CardDescription>
         </div>
         <Collapsible open={formOpen} onOpenChange={setFormOpen}>
@@ -303,6 +356,12 @@ export function AssignmentsPanel() {
           </p>
         )}
 
+        {actionError && (
+          <p className="text-sm text-destructive rounded-md border border-destructive/30 bg-destructive/5 p-3">
+            {actionError}
+          </p>
+        )}
+
         {loading && !result ? (
           <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
             <Loader2 className="size-5 animate-spin" />
@@ -349,15 +408,45 @@ export function AssignmentsPanel() {
                       <Badge variant="outline">{assignment.status}</Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openDetail(assignment.id)}
-                      >
-                        <Eye className="size-4" />
-                        Ver detalle
-                      </Button>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openDetail(assignment.id)}
+                        >
+                          <Eye className="size-4" />
+                          Ver detalle
+                        </Button>
+                        {ACTIVE_ASSIGNMENT_STATUSES.includes(assignment.status) &&
+                          !assignment.route_id && (
+                          <ConfirmActionButton
+                            label="Desasignar chofer"
+                            confirmMessage={`¿Desasignar conductor y vehículo de ${assignment.id}?`}
+                            loading={
+                              actionId === assignment.id &&
+                              actionKind === "unassign"
+                            }
+                            disabled={Boolean(actionId && actionId !== assignment.id)}
+                            icon={<Unlink className="size-4" />}
+                            onConfirm={() => handleUnassign(assignment.id)}
+                          />
+                        )}
+                        {DELETABLE_ASSIGNMENT_STATUSES.includes(assignment.status) && (
+                          <ConfirmActionButton
+                            label="Eliminar"
+                            confirmMessage={`¿Eliminar la asignación ${assignment.id}?`}
+                            loading={
+                              actionId === assignment.id &&
+                              actionKind === "delete"
+                            }
+                            disabled={Boolean(actionId && actionId !== assignment.id)}
+                            variant="destructive"
+                            icon={<Trash2 className="size-4" />}
+                            onConfirm={() => handleDelete(assignment.id)}
+                          />
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Eye, Loader2, Route } from "lucide-react";
+import { Eye, Loader2, Pencil, Route, Trash2, Unlink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -20,11 +20,23 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { ListControls } from "@/components/public-api/list-controls";
+import { ConfirmActionButton } from "@/components/public-api/confirm-action-button";
+import { ResourceFormDialog } from "@/components/public-api/resource-form-dialog";
+import {
+  newIdempotencyKey,
+} from "@/components/public-api/pagination-controls";
 import {
   formatDateTime,
   ResourceDetailDialog,
 } from "@/components/public-api/resource-detail-dialog";
-import { fetchRoutesList } from "@/lib/bazar-api";
+import { Label } from "@/components/ui/label";
+import {
+  deleteRoute,
+  fetchAvailableShipments,
+  fetchRoutesList,
+  unassignRoute,
+  updateRoute,
+} from "@/lib/bazar-api";
 import { todayIsoDate } from "@/lib/dates";
 import { massimpleApi } from "@/lib/massimple-api";
 import { useCloseDetailOnTabChange } from "@/lib/tab-context";
@@ -34,8 +46,21 @@ import type {
   RoutePublic,
   RouteStopPublic,
   RouteStopsList,
+  ShipmentPublic,
   WhoamiResponse,
 } from "@/lib/types";
+
+function uniqueShipmentIds(stops: RouteStopPublic[]) {
+  return [...new Set(stops.map((stop) => stop.shipment_id).filter(Boolean))];
+}
+
+function canEditRoute(route: RoutePublic) {
+  return (
+    (route.status === "draft" || route.status === "optimized") &&
+    !route.assigned &&
+    !route.assignment_id
+  );
+}
 
 function statusVariant(status: string) {
   if (status === "completed") return "default" as const;
@@ -58,6 +83,26 @@ export function RoutesApiPanel() {
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detail, setDetail] = useState<RoutePublic | null>(null);
   const [stops, setStops] = useState<RouteStopPublic[]>([]);
+  const [unassigningId, setUnassigningId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<RoutePublic | null>(null);
+  const [editStops, setEditStops] = useState<RouteStopPublic[]>([]);
+  const [availableShipments, setAvailableShipments] = useState<ShipmentPublic[]>([]);
+  const [removeShipmentIds, setRemoveShipmentIds] = useState<string[]>([]);
+  const [addShipmentIds, setAddShipmentIds] = useState<string[]>([]);
+
+  const canUnassignRoute = (route: RoutePublic) =>
+    route.assigned === true || route.status === "assigned";
+
+  const canDeleteRoute = (route: RoutePublic) =>
+    (route.status === "draft" || route.status === "optimized") &&
+    !route.assigned &&
+    !route.assignment_id;
 
   const closeDetail = useCallback(() => {
     setDetailOpen(false);
@@ -66,7 +111,20 @@ export function RoutesApiPanel() {
     setDetailError(null);
   }, []);
 
-  useCloseDetailOnTabChange("routes-api", detailOpen, closeDetail);
+  const closeEdit = useCallback(() => {
+    setEditOpen(false);
+    setEditTarget(null);
+    setEditStops([]);
+    setAvailableShipments([]);
+    setRemoveShipmentIds([]);
+    setAddShipmentIds([]);
+    setEditError(null);
+  }, []);
+
+  useCloseDetailOnTabChange("routes-api", detailOpen || editOpen, () => {
+    closeDetail();
+    closeEdit();
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -121,6 +179,114 @@ export function RoutesApiPanel() {
     }
   };
 
+  const openEdit = async (routeId: string) => {
+    setEditOpen(true);
+    setEditLoading(true);
+    setEditError(null);
+    setEditTarget(null);
+    setEditStops([]);
+    setAvailableShipments([]);
+    setRemoveShipmentIds([]);
+    setAddShipmentIds([]);
+
+    try {
+      const [routeRes, stopsRes, availableList] = await Promise.all([
+        massimpleApi.getRoute(routeId),
+        massimpleApi.getRouteStops(routeId),
+        fetchAvailableShipments(),
+      ]);
+      const route = routeRes.data as RoutePublic;
+      if (!canEditRoute(route)) {
+        throw new Error("Esta ruta no se puede editar en su estado actual");
+      }
+      setEditTarget(route);
+      setEditStops((stopsRes.data as RouteStopsList).data ?? []);
+      setAvailableShipments(availableList);
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Error al cargar la ruta"
+      );
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  const toggleRemoveShipment = (shipmentId: string) => {
+    setRemoveShipmentIds((current) =>
+      current.includes(shipmentId)
+        ? current.filter((id) => id !== shipmentId)
+        : [...current, shipmentId]
+    );
+  };
+
+  const toggleAddShipment = (shipmentId: string) => {
+    setAddShipmentIds((current) =>
+      current.includes(shipmentId)
+        ? current.filter((id) => id !== shipmentId)
+        : [...current, shipmentId]
+    );
+  };
+
+  const saveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    if (!removeShipmentIds.length && !addShipmentIds.length) {
+      setEditError("Seleccioná envíos para agregar o quitar");
+      return;
+    }
+
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      const body: Record<string, string[]> = {};
+      if (removeShipmentIds.length) body.remove_shipment_ids = removeShipmentIds;
+      if (addShipmentIds.length) body.add_shipment_ids = addShipmentIds;
+
+      await updateRoute(editTarget.id, body);
+      closeEdit();
+      if (detail?.id === editTarget.id) await openDetail(editTarget.id);
+      await load();
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Error al actualizar la ruta"
+      );
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleDeleteRoute = async (routeId: string) => {
+    setDeletingId(routeId);
+    setActionError(null);
+    try {
+      await deleteRoute(routeId);
+      if (detail?.id === routeId) closeDetail();
+      await load();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error al eliminar ruta"
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleUnassignRoute = async (routeId: string) => {
+    setUnassigningId(routeId);
+    setActionError(null);
+    try {
+      await unassignRoute(routeId, newIdempotencyKey("route-unassign"));
+      if (detail?.id === routeId) closeDetail();
+      await load();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error al desasignar ruta"
+      );
+    } finally {
+      setUnassigningId(null);
+    }
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -137,7 +303,14 @@ export function RoutesApiPanel() {
             </>
           ) : null}
           . Por defecto se filtran por salida planificada hoy (
-          {todayIsoDate()}).
+          {todayIsoDate()}). Eliminá con{" "}
+          <code className="text-xs">DELETE /routes/{"{id}"}</code> solo si está en{" "}
+          <code className="text-xs">draft</code> u <code className="text-xs">optimized</code>{" "}
+          sin assignment. Editá paradas con{" "}
+          <code className="text-xs">PATCH /routes/{"{id}"}</code> (agregar/quitar envíos).
+          Desasigná el vínculo ruta ↔ assignment con{" "}
+          <code className="text-xs">POST /routes/{"{id}"}/unassign</code> antes de borrar si
+          está asignada.
         </CardDescription>
       </CardHeader>
 
@@ -156,6 +329,12 @@ export function RoutesApiPanel() {
         {error && (
           <p className="text-sm text-destructive rounded-md border border-destructive/30 bg-destructive/5 p-3">
             {error}
+          </p>
+        )}
+
+        {actionError && (
+          <p className="text-sm text-destructive rounded-md border border-destructive/30 bg-destructive/5 p-3">
+            {actionError}
           </p>
         )}
 
@@ -212,15 +391,55 @@ export function RoutesApiPanel() {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openDetail(route.id)}
-                      >
-                        <Eye className="size-4" />
-                        Ver detalle
-                      </Button>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {canEditRoute(route) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openEdit(route.id)}
+                          >
+                            <Pencil className="size-4" />
+                            Editar
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openDetail(route.id)}
+                        >
+                          <Eye className="size-4" />
+                          Ver detalle
+                        </Button>
+                        {canUnassignRoute(route) && (
+                          <ConfirmActionButton
+                            label="Desasignar ruta"
+                            confirmMessage={`¿Quitar la ruta ${route.name || route.id} de su assignment? El chofer y el vehículo siguen asignados.`}
+                            loading={unassigningId === route.id}
+                            disabled={Boolean(
+                              (unassigningId && unassigningId !== route.id) ||
+                              (deletingId && deletingId !== route.id)
+                            )}
+                            icon={<Unlink className="size-4" />}
+                            onConfirm={() => handleUnassignRoute(route.id)}
+                          />
+                        )}
+                        {canDeleteRoute(route) && (
+                          <ConfirmActionButton
+                            label="Eliminar ruta"
+                            confirmMessage={`¿Eliminar la ruta ${route.name || route.id}? Los envíos vuelven a estar disponibles.`}
+                            loading={deletingId === route.id}
+                            disabled={Boolean(
+                              (deletingId && deletingId !== route.id) ||
+                              (unassigningId && unassigningId !== route.id)
+                            )}
+                            icon={<Trash2 className="size-4" />}
+                            variant="destructive"
+                            onConfirm={() => handleDeleteRoute(route.id)}
+                          />
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -300,6 +519,87 @@ export function RoutesApiPanel() {
               : undefined
           }
         />
+
+        <ResourceFormDialog
+          open={editOpen}
+          title={editTarget ? `Editar ruta ${editTarget.id}` : "Editar ruta"}
+          description="Agregá envíos disponibles (pending) o quitá los que no estén completados ni en tránsito."
+          saving={editSaving}
+          error={editError}
+          onClose={closeEdit}
+          onSubmit={saveEdit}
+        >
+          {editLoading ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" />
+              Cargando…
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="space-y-2">
+                <Label>Envíos en la ruta (marcá para quitar)</Label>
+                {uniqueShipmentIds(editStops).length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No hay envíos en la ruta.</p>
+                ) : (
+                  <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3">
+                    {uniqueShipmentIds(editStops).map((shipmentId) => (
+                      <label
+                        key={shipmentId}
+                        className="flex items-start gap-2 text-sm cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={removeShipmentIds.includes(shipmentId)}
+                          onChange={() => toggleRemoveShipment(shipmentId)}
+                          className="mt-1"
+                        />
+                        <span>
+                          <code className="text-xs">{shipmentId}</code>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label>Envíos disponibles (marcá para agregar)</Label>
+                {availableShipments.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No hay envíos disponibles sin ruta.
+                  </p>
+                ) : (
+                  <div className="max-h-48 space-y-2 overflow-y-auto rounded-md border p-3">
+                    {availableShipments.map((shipment) => (
+                      <label
+                        key={shipment.id}
+                        className="flex items-start gap-2 text-sm cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={addShipmentIds.includes(shipment.id)}
+                          onChange={() => toggleAddShipment(shipment.id)}
+                          className="mt-1"
+                        />
+                        <span>
+                          <code className="text-xs">{shipment.id}</code>
+                          {shipment.external_id ? (
+                            <span className="ml-2 text-muted-foreground">
+                              ({shipment.external_id})
+                            </span>
+                          ) : null}
+                          <span className="block text-muted-foreground">
+                            {shipment.destination?.name ?? shipment.content ?? "—"}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </ResourceFormDialog>
       </CardContent>
     </Card>
   );

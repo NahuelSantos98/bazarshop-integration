@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Eye, Loader2, Plus, User, X } from "lucide-react";
+import { Eye, Loader2, Pencil, Plus, Trash2, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -34,7 +34,9 @@ import {
   newIdempotencyKey,
   PaginationControls,
 } from "@/components/public-api/pagination-controls";
-import { fetchDriversList } from "@/lib/bazar-api";
+import { ConfirmActionButton } from "@/components/public-api/confirm-action-button";
+import { ResourceFormDialog } from "@/components/public-api/resource-form-dialog";
+import { deleteDriver, fetchDriversList, updateDriver } from "@/lib/bazar-api";
 import { massimpleApi } from "@/lib/massimple-api";
 import { useCloseDetailOnTabChange } from "@/lib/tab-context";
 import type {
@@ -58,6 +60,17 @@ export function DriversPanel() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detail, setDetail] = useState<DriverPublic | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<DriverPublic | null>(null);
+  const [editPhone, setEditPhone] = useState("");
+  const [editLicenseNumber, setEditLicenseNumber] = useState("");
+  const [editPreferredAreas, setEditPreferredAreas] = useState("");
+  const [editExperience, setEditExperience] = useState("0");
 
   const [name, setName] = useState("Juan Conductor");
   const [document, setDocument] = useState("");
@@ -72,7 +85,16 @@ export function DriversPanel() {
     setDetailError(null);
   }, []);
 
-  useCloseDetailOnTabChange("drivers", detailOpen, closeDetail);
+  const closeEdit = useCallback(() => {
+    setEditOpen(false);
+    setEditTarget(null);
+    setEditError(null);
+  }, []);
+
+  useCloseDetailOnTabChange("drivers", detailOpen || editOpen, () => {
+    closeDetail();
+    closeEdit();
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -166,6 +188,74 @@ export function DriversPanel() {
     }
   };
 
+  const openEdit = async (driverId: string) => {
+    setEditOpen(true);
+    setEditLoading(true);
+    setEditError(null);
+    setEditTarget(null);
+    try {
+      const { data } = await massimpleApi.getDriver(driverId);
+      const driver = data as DriverPublic;
+      setEditTarget(driver);
+      setEditPhone(driver.phone);
+      setEditLicenseNumber(driver.license_number ?? "");
+      setEditPreferredAreas((driver.preferred_areas ?? []).join(", "));
+      setEditExperience(String(driver.experience ?? 0));
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Error al cargar conductor"
+      );
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  const saveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      const preferredAreas = editPreferredAreas
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+
+      await updateDriver(editTarget.id, {
+        phone: editPhone.trim(),
+        license_number: editLicenseNumber.trim().toUpperCase(),
+        preferred_areas: preferredAreas,
+        experience: Number(editExperience),
+      });
+      closeEdit();
+      if (detail?.id === editTarget.id) await openDetail(editTarget.id);
+      await load();
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : "Error al actualizar conductor"
+      );
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const removeDriver = async (driverId: string) => {
+    setDeletingId(driverId);
+    setActionError(null);
+    try {
+      await deleteDriver(driverId);
+      if (detail?.id === driverId) closeDetail();
+      await load();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error al eliminar conductor"
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-4">
@@ -175,9 +265,11 @@ export function DriversPanel() {
             Conductores (+simple)
           </CardTitle>
           <CardDescription>
-            Creá y listá conductores con{" "}
-            <code className="text-xs">POST /drivers</code> y{" "}
-            <code className="text-xs">GET /drivers</code>.
+            Creá, listá, editá y eliminá conductores con{" "}
+            <code className="text-xs">POST /drivers</code>,{" "}
+            <code className="text-xs">PATCH /drivers/{"{id}"}</code>,{" "}
+            <code className="text-xs">GET /drivers</code> y{" "}
+            <code className="text-xs">DELETE /drivers/{"{id}"}</code>.
           </CardDescription>
         </div>
         <Collapsible open={formOpen} onOpenChange={setFormOpen}>
@@ -306,6 +398,12 @@ export function DriversPanel() {
           </p>
         )}
 
+        {actionError && (
+          <p className="text-sm text-destructive rounded-md border border-destructive/30 bg-destructive/5 p-3">
+            {actionError}
+          </p>
+        )}
+
         {loading && !result ? (
           <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
             <Loader2 className="size-5 animate-spin" />
@@ -341,15 +439,35 @@ export function DriversPanel() {
                       <Badge variant="outline">{driver.status}</Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openDetail(driver.id)}
-                      >
-                        <Eye className="size-4" />
-                        Ver detalle
-                      </Button>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEdit(driver.id)}
+                        >
+                          <Pencil className="size-4" />
+                          Editar
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openDetail(driver.id)}
+                        >
+                          <Eye className="size-4" />
+                          Ver detalle
+                        </Button>
+                        <ConfirmActionButton
+                          label="Eliminar"
+                          confirmMessage={`¿Eliminar al conductor ${driver.name}?`}
+                          loading={deletingId === driver.id}
+                          disabled={Boolean(deletingId && deletingId !== driver.id)}
+                          variant="destructive"
+                          icon={<Trash2 className="size-4" />}
+                          onConfirm={() => removeDriver(driver.id)}
+                        />
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -374,6 +492,13 @@ export function DriversPanel() {
                   { label: "Teléfono", value: detail.phone },
                   { label: "Licencia", value: detail.license_number ?? "—" },
                   { label: "Tipo", value: detail.license_type ?? "—" },
+                  {
+                    label: "Zonas preferidas",
+                    value: detail.preferred_areas?.length
+                      ? detail.preferred_areas.join(", ")
+                      : "—",
+                  },
+                  { label: "Experiencia (años)", value: detail.experience ?? "—" },
                   { label: "Estado", value: detail.status },
                   { label: "CD", value: detail.distribution_center_id ?? "—" },
                   { label: "Creado", value: formatDateTime(detail.created_at) },
@@ -383,6 +508,63 @@ export function DriversPanel() {
           }
           raw={detail ?? undefined}
         />
+
+        <ResourceFormDialog
+          open={editOpen}
+          title={editTarget ? `Editar ${editTarget.name}` : "Editar conductor"}
+          description="Solo podés modificar teléfono, licencia, zonas preferidas y años de experiencia."
+          saving={editSaving}
+          error={editError}
+          onClose={closeEdit}
+          onSubmit={saveEdit}
+        >
+          {editLoading ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" />
+              Cargando…
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="edit-driver-phone">Teléfono</Label>
+                <Input
+                  id="edit-driver-phone"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-driver-license">Número de licencia</Label>
+                <Input
+                  id="edit-driver-license"
+                  value={editLicenseNumber}
+                  onChange={(e) => setEditLicenseNumber(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="edit-driver-areas">Zonas preferidas</Label>
+                <Input
+                  id="edit-driver-areas"
+                  value={editPreferredAreas}
+                  onChange={(e) => setEditPreferredAreas(e.target.value)}
+                  placeholder="Palermo, Belgrano, Núñez"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-driver-experience">Años de experiencia</Label>
+                <Input
+                  id="edit-driver-experience"
+                  type="number"
+                  min={0}
+                  value={editExperience}
+                  onChange={(e) => setEditExperience(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+        </ResourceFormDialog>
       </CardContent>
     </Card>
   );

@@ -15,7 +15,7 @@ function maybeInjectDistributionCenter(
 
   const dcPaths = new Set([
     "shipments",
-    "routes/from-shipments",
+    "routes",
     "drivers",
     "vehicles",
     "assignments",
@@ -78,6 +78,10 @@ async function proxy(
       `[+simple proxy] ${req.method} ${url} → ${res.status} (${durationMs}ms)`,
       text.slice(0, 500)
     );
+
+    if (res.status === 204 || res.status === 205) {
+      return new NextResponse(null, { status: res.status });
+    }
 
     return new NextResponse(text, {
       status: res.status,

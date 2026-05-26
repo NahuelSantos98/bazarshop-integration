@@ -100,6 +100,8 @@ export const massimpleApi = {
   whoami: () => massimpleRequest("GET", "/whoami"),
   listShipments: (query: Record<string, string | undefined>) =>
     massimpleRequest("GET", "/shipments", { query }),
+  listAvailableShipments: (query: Record<string, string | undefined>) =>
+    massimpleRequest("GET", "/shipments/available", { query }),
   listRoutes: (query: Record<string, string | undefined>) =>
     massimpleRequest("GET", "/routes", { query }),
   getShipment: (id: string) =>
@@ -114,6 +116,20 @@ export const massimpleApi = {
     massimpleRequest("GET", `/drivers/${encodeURIComponent(id)}`),
   createDriver: (body: unknown, idempotencyKey: string) =>
     massimpleRequest("POST", "/drivers", { body, idempotencyKey }),
+  updateDriver: (id: string, body: unknown) =>
+    massimpleRequest("PATCH", `/drivers/${encodeURIComponent(id)}`, { body }),
+  updateVehicle: (id: string, body: unknown) =>
+    massimpleRequest("PATCH", `/vehicles/${encodeURIComponent(id)}`, { body }),
+  updateShipment: (id: string, body: unknown) =>
+    massimpleRequest("PATCH", `/shipments/${encodeURIComponent(id)}`, { body }),
+  updateRoute: (id: string, body: unknown) =>
+    massimpleRequest("PATCH", `/routes/${encodeURIComponent(id)}`, { body }),
+  deleteDriver: (id: string) =>
+    massimpleRequest("DELETE", `/drivers/${encodeURIComponent(id)}`),
+  deleteVehicle: (id: string) =>
+    massimpleRequest("DELETE", `/vehicles/${encodeURIComponent(id)}`),
+  deleteShipment: (id: string) =>
+    massimpleRequest("DELETE", `/shipments/${encodeURIComponent(id)}`),
   listVehicles: (query: Record<string, string | undefined>) =>
     massimpleRequest("GET", "/vehicles", { query }),
   getVehicle: (id: string) =>
@@ -128,10 +144,24 @@ export const massimpleApi = {
     massimpleRequest("POST", "/assignments", { body, idempotencyKey }),
   updateAssignment: (id: string, body: unknown) =>
     massimpleRequest("PATCH", `/assignments/${encodeURIComponent(id)}`, { body }),
+  deleteAssignment: (id: string) =>
+    massimpleRequest("DELETE", `/assignments/${encodeURIComponent(id)}`),
+  unassignAssignment: (id: string, idempotencyKey: string, body: unknown = {}) =>
+    massimpleRequest("POST", `/assignments/${encodeURIComponent(id)}/unassign`, {
+      body,
+      idempotencyKey,
+    }),
+  unassignRoute: (routeId: string, idempotencyKey: string, body: unknown = {}) =>
+    massimpleRequest("POST", `/routes/${encodeURIComponent(routeId)}/unassign`, {
+      body,
+      idempotencyKey,
+    }),
+  deleteRoute: (id: string) =>
+    massimpleRequest("DELETE", `/routes/${encodeURIComponent(id)}`),
   createShipment: (body: unknown, idempotencyKey: string) =>
     massimpleRequest("POST", "/shipments", { body, idempotencyKey }),
-  createRouteFromShipments: (body: unknown, idempotencyKey: string) =>
-    massimpleRequest("POST", "/routes/from-shipments", {
+  createRoute: (body: unknown, idempotencyKey: string) =>
+    massimpleRequest("POST", "/routes", {
       body,
       idempotencyKey,
     }),

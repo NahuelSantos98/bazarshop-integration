@@ -142,6 +142,23 @@ export const store = {
     persist();
     emit();
   },
+  syncRoutedOrders(routedShipments: Map<string, string>) {
+    let changed = false;
+    state = {
+      ...state,
+      orders: state.orders.map((o) => {
+        if (!o.shipmentId || o.routeId) return o;
+        const routeId = routedShipments.get(o.shipmentId);
+        if (!routeId) return o;
+        changed = true;
+        return { ...o, routeId, status: "scheduled" as OrderStatus };
+      }),
+    };
+    if (changed) {
+      persist();
+      emit();
+    }
+  },
   clearOrders() {
     state = { ...state, orders: [] };
     persist();
