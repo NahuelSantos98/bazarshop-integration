@@ -174,3 +174,18 @@ export type WebhookWithSecret = WebhookPublic & {
 export type WebhookListResponse = {
   webhooks: WebhookPublic[];
 };
+
+/** CloudEvents 1.0 envelope from GET /v1/events */
+export type EventPublic = {
+  id: string;
+  type: string;
+  source: string;
+  specversion: string;
+  time: string;
+  data: Record<string, unknown>;
+};
+
+export type EventListResponse = {
+  events: EventPublic[];
+  next_cursor: string | null;
+};

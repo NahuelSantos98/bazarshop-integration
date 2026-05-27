@@ -3,6 +3,7 @@ import { massimpleApi } from "./massimple-api";
 import type {
   AssignmentPublic,
   DriverPublic,
+  EventListResponse,
   Order,
   PaginatedList,
   PublicListView,
@@ -361,4 +362,17 @@ export async function fetchWebhook(id: string) {
 export async function createWebhook(body: Record<string, unknown>) {
   const { data, status } = await massimpleApi.createWebhook(body);
   return { webhook: data as WebhookWithSecret, status };
+}
+
+export async function fetchEvents(query: {
+  after?: string;
+  types?: string;
+  limit?: string;
+}) {
+  const { data } = await massimpleApi.listEvents({
+    after: query.after,
+    types: query.types,
+    limit: query.limit,
+  });
+  return data as EventListResponse;
 }

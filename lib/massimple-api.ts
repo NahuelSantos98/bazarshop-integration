@@ -183,4 +183,6 @@ export const massimpleApi = {
     massimpleRequest("GET", `/webhooks/${encodeURIComponent(id)}`),
   createWebhook: (body: unknown) =>
     massimpleRequest("POST", "/webhooks", { body }),
+  listEvents: (query: Record<string, string | undefined>) =>
+    massimpleRequest("GET", "/events", { query }),
 };

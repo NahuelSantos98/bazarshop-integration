@@ -243,8 +243,10 @@ export function WebhooksPanel() {
             <code className="text-xs">GET /webhooks</code>,{" "}
             <code className="text-xs">GET /webhooks/{"{id}"}</code> y{" "}
             <code className="text-xs">POST /webhooks</code>. Requiere scope{" "}
-            <code className="text-xs">webhooks:manage</code>. El{" "}
-            <code className="text-xs">secret</code> solo se muestra al crear.
+            <code className="text-xs">webhooks:manage</code>. Para auditoría sin
+            depender del POST, usá el tab <strong>Eventos</strong> (
+            <code className="text-xs">GET /events</code>,{" "}
+            <code className="text-xs">events:read</code>).
           </CardDescription>
         </div>
         <div className="flex shrink-0 gap-2">
