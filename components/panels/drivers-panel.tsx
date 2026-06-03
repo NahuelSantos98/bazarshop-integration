@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Eye, Loader2, Pencil, Plus, Trash2, User, X } from "lucide-react";
+import { Eye, KeyRound, Loader2, Pencil, Plus, Trash2, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -36,7 +36,12 @@ import {
 } from "@/components/public-api/pagination-controls";
 import { ConfirmActionButton } from "@/components/public-api/confirm-action-button";
 import { ResourceFormDialog } from "@/components/public-api/resource-form-dialog";
-import { deleteDriver, fetchDriversList, updateDriver } from "@/lib/bazar-api";
+import {
+  changeDriverPassword,
+  deleteDriver,
+  fetchDriversList,
+  updateDriver,
+} from "@/lib/bazar-api";
 import { massimpleApi } from "@/lib/massimple-api";
 import { useCloseDetailOnTabChange } from "@/lib/tab-context";
 import type {
@@ -71,6 +76,12 @@ export function DriversPanel() {
   const [editLicenseNumber, setEditLicenseNumber] = useState("");
   const [editPreferredAreas, setEditPreferredAreas] = useState("");
   const [editExperience, setEditExperience] = useState("0");
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<DriverPublic | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   const [name, setName] = useState("Juan Conductor");
   const [document, setDocument] = useState("");
@@ -91,9 +102,18 @@ export function DriversPanel() {
     setEditError(null);
   }, []);
 
-  useCloseDetailOnTabChange("drivers", detailOpen || editOpen, () => {
+  const closePassword = useCallback(() => {
+    setPasswordOpen(false);
+    setPasswordTarget(null);
+    setPasswordError(null);
+    setNewPassword("");
+    setConfirmPassword("");
+  }, []);
+
+  useCloseDetailOnTabChange("drivers", detailOpen || editOpen || passwordOpen, () => {
     closeDetail();
     closeEdit();
+    closePassword();
   });
 
   const load = useCallback(async () => {
@@ -240,6 +260,42 @@ export function DriversPanel() {
     }
   };
 
+  const openPassword = (driver: DriverPublic) => {
+    setPasswordTarget(driver);
+    setPasswordError(null);
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordOpen(true);
+  };
+
+  const savePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordTarget) return;
+
+    const trimmed = newPassword.trim();
+    if (trimmed.length < 6) {
+      setPasswordError("La contraseña debe tener al menos 6 caracteres");
+      return;
+    }
+    if (trimmed !== confirmPassword.trim()) {
+      setPasswordError("Las contraseñas no coinciden");
+      return;
+    }
+
+    setPasswordSaving(true);
+    setPasswordError(null);
+    try {
+      await changeDriverPassword(passwordTarget.id, trimmed);
+      closePassword();
+    } catch (err) {
+      setPasswordError(
+        err instanceof Error ? err.message : "Error al cambiar contraseña"
+      );
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
   const removeDriver = async (driverId: string) => {
     setDeletingId(driverId);
     setActionError(null);
@@ -269,7 +325,8 @@ export function DriversPanel() {
             <code className="text-xs">POST /drivers</code>,{" "}
             <code className="text-xs">PATCH /drivers/{"{id}"}</code>,{" "}
             <code className="text-xs">GET /drivers</code> y{" "}
-            <code className="text-xs">DELETE /drivers/{"{id}"}</code>.
+            <code className="text-xs">DELETE /drivers/{"{id}"}</code> y{" "}
+            <code className="text-xs">POST /drivers/{"{id}"}/change-password</code>.
           </CardDescription>
         </div>
         <Collapsible open={formOpen} onOpenChange={setFormOpen}>
@@ -444,6 +501,15 @@ export function DriversPanel() {
                           type="button"
                           size="sm"
                           variant="outline"
+                          onClick={() => openPassword(driver)}
+                        >
+                          <KeyRound className="size-4" />
+                          Contraseña
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
                           onClick={() => openEdit(driver.id)}
                         >
                           <Pencil className="size-4" />
@@ -508,6 +574,49 @@ export function DriversPanel() {
           }
           raw={detail ?? undefined}
         />
+
+        <ResourceFormDialog
+          open={passwordOpen}
+          title={
+            passwordTarget
+              ? `Contraseña — ${passwordTarget.name}`
+              : "Cambiar contraseña"
+          }
+          description={`POST /drivers/${passwordTarget?.id ?? "{id}"}/change-password. El conductor podrá ingresar a DriverApp con documento ${passwordTarget?.document ?? ""} y esta clave.`}
+          saving={passwordSaving}
+          error={passwordError}
+          onClose={closePassword}
+          onSubmit={savePassword}
+          submitLabel="Actualizar contraseña"
+        >
+          <div className="grid gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="driver-new-password">Nueva contraseña</Label>
+              <Input
+                id="driver-new-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                minLength={6}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="driver-confirm-password">Confirmar contraseña</Label>
+              <Input
+                id="driver-confirm-password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                minLength={6}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+          </div>
+        </ResourceFormDialog>
 
         <ResourceFormDialog
           open={editOpen}

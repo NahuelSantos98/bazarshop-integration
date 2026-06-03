@@ -118,6 +118,12 @@ export const massimpleApi = {
     massimpleRequest("POST", "/drivers", { body, idempotencyKey }),
   updateDriver: (id: string, body: unknown) =>
     massimpleRequest("PATCH", `/drivers/${encodeURIComponent(id)}`, { body }),
+  changeDriverPassword: (id: string, body: { password: string }) =>
+    massimpleRequest(
+      "POST",
+      `/drivers/${encodeURIComponent(id)}/change-password`,
+      { body }
+    ),
   updateVehicle: (id: string, body: unknown) =>
     massimpleRequest("PATCH", `/vehicles/${encodeURIComponent(id)}`, { body }),
   updateShipment: (id: string, body: unknown) =>

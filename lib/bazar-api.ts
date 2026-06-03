@@ -333,6 +333,12 @@ export async function updateDriver(id: string, body: Record<string, unknown>) {
   return data as DriverPublic;
 }
 
+export async function changeDriverPassword(id: string, password: string) {
+  const { data } = await massimpleApi.changeDriverPassword(id, { password });
+  const response = data as { data: DriverPublic };
+  return response.data;
+}
+
 export async function updateVehicle(id: string, body: Record<string, unknown>) {
   const { data } = await massimpleApi.updateVehicle(id, body);
   return data as VehiclePublic;
